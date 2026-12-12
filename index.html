@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Taglio</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Taglio">
+<meta name="theme-color" content="#141518">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="common.css">
+<style>
+html,body{background:#000}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+#frame{position:relative;overflow:hidden;display:none}
+#v{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;background:#000}
+body.idle, body.idle *{cursor:none!important}
+.float{transition:opacity .28s, transform .28s}
+body.idle .float{opacity:0;pointer-events:none}
+body.idle #controls{transform:translate(-50%,10px)}
+
+#top{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:12px 16px 26px;background:linear-gradient(rgba(0,0,0,.62),transparent);z-index:10}
+#top .name{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw;text-shadow:0 1px 3px #000}
+#top .pos{color:var(--mute);font-size:12px}
+#top .sp{flex:1}
+#top button{background:rgba(30,32,36,.88);border-color:rgba(255,255,255,.08)}
+
+#toolcol{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:10;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+body:not(.analysis) #toolcol{opacity:0;pointer-events:none;transform:translate(-10px,-50%)}
+#toolcol{transition:transform .2s,opacity .2s}
+body.tools-right #toolcol{left:auto;right:14px;align-items:flex-end}
+body.tools-right:not(.analysis) #toolcol{transform:translate(10px,-50%)}
+/* durante la calibrazione il riquadro si chiude in una barretta: il campo resta libero */
+body.picking #toolcol{transform:translate(calc(-100% - 2px),-50%);opacity:.55}
+body.picking.tools-right #toolcol{transform:translate(calc(100% + 2px),-50%)}
+body.picking #toolcol::after{content:'';position:absolute;top:10%;bottom:10%;right:-10px;width:6px;border-radius:4px;background:var(--acc);pointer-events:auto;cursor:pointer}
+body.picking.tools-right #toolcol::after{right:auto;left:-10px}
+body.picking #toolcol.peek{transform:translateY(-50%);opacity:1}
+#bar .clipr{position:absolute;top:4px;height:10px;border-radius:3px;background:rgba(52,199,89,.35);border:1px solid rgba(52,199,89,.9);pointer-events:none;display:none}
+#bar .cm{position:absolute;top:0;width:2px;height:18px;margin-left:-1px;background:#34c759;pointer-events:none;display:none}
+#bClip.on{color:#34c759}
+#bAnalyze{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:10;display:none;align-items:center;gap:8px;padding:10px 14px;border-radius:12px;background:rgba(20,21,24,.93);border:1px solid rgba(255,181,71,.55);color:var(--text);font-weight:600;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#bAnalyze:hover{background:rgba(255,181,71,.18)}
+#bAnalyze svg{width:18px;height:18px}
+#bAnalyze small{color:var(--mute);font-weight:500}
+body.paused:not(.analysis) #bAnalyze{display:flex}
+#bAna.on{color:var(--acc);background:rgba(255,181,71,.14)}
+#drawhint{position:fixed;left:112px;top:50%;transform:translateY(-50%);background:rgba(22,23,26,.88);border:1px solid var(--line2);padding:8px 11px;border-radius:9px;color:var(--mute);font-size:12px;line-height:1.45;z-index:9;max-width:200px;pointer-events:none;opacity:0;transition:opacity .3s}
+#drawhint.show{opacity:1}
+
+#controls{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(980px,calc(100vw - 28px));background:rgba(20,21,24,.93);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:10px 14px 9px;z-index:10;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+#crow{display:flex;align-items:center;gap:6px}
+#crow .sp{flex:1}
+#crow button{background:transparent;border-color:transparent;padding:6px 8px}
+#crow button:hover{background:rgba(255,255,255,.08)}
+#crow svg{width:18px;height:18px}
+#bPlay svg{width:24px;height:24px}
+#time{font-variant-numeric:tabular-nums;color:var(--text);min-width:150px;font-size:13px}
+#time span{color:var(--mute)}
+#speed{background:transparent;border-color:transparent;padding:4px 4px;color:var(--text)}
+#vol{width:84px;accent-color:var(--acc)}
+#bar{position:relative;height:18px;margin:0 2px 6px;cursor:pointer;touch-action:none}
+#bar .rail{position:absolute;left:0;right:0;top:7px;height:4px;border-radius:3px;background:rgba(255,255,255,.18)}
+#bar .buf{position:absolute;left:0;top:7px;height:4px;border-radius:3px;background:rgba(255,255,255,.28)}
+#bar .prog{position:absolute;left:0;top:7px;height:4px;border-radius:3px;background:var(--acc)}
+#bar .knob{position:absolute;top:3px;width:12px;height:12px;border-radius:50%;background:#fff;margin-left:-6px;box-shadow:0 1px 4px rgba(0,0,0,.5);transition:transform .12s}
+#bar:hover .rail,#bar:hover .buf,#bar:hover .prog{top:6px;height:6px}
+#bar:hover .knob{transform:scale(1.2)}
+#preview{position:absolute;bottom:26px;transform:translateX(-50%);pointer-events:none;display:none;flex-direction:column;align-items:center;gap:4px}
+#preview .img{width:160px;height:90px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background-repeat:no-repeat;background-color:#000;box-shadow:0 8px 20px rgba(0,0,0,.6)}
+#preview .t{background:rgba(0,0,0,.8);padding:2px 7px;border-radius:5px;font-variant-numeric:tabular-nums;font-size:12px}
+
+#scrubtag{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:3px 10px;border-radius:6px;font-variant-numeric:tabular-nums;font-size:13px;font-weight:500;opacity:0;transition:opacity .3s;pointer-events:none;z-index:12}
+#scrubtag.show{opacity:1;transition:none}
+#zoomtag{position:fixed;right:16px;top:62px;background:rgba(0,0,0,.62);padding:5px 6px 5px 11px;border-radius:8px;font-size:12px;display:none;z-index:11;align-items:center;gap:6px}
+#zoomtag button{padding:2px 7px;font-size:12px}
+#empty{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px;background:radial-gradient(ellipse at center,#1a1b1f 0,#0b0b0c 70%)}
+#empty .big{font-size:22px;font-weight:600}
+#empty .hint{color:var(--mute);max-width:460px;line-height:1.6}
+#recent{display:flex;flex-direction:column;gap:2px;width:min(520px,90vw);max-height:38vh;overflow:auto;text-align:left}
+#recent div{padding:8px 11px;border-radius:7px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
+#recent div:hover{background:var(--panel2)}
+#recent span:last-child{color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%;direction:rtl}
+#prep{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.82);z-index:20;text-align:center}
+#prep .pbar{width:320px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+#prep .pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+#prep .sub{color:var(--mute)}
+#pauseflag{position:fixed;left:50%;top:18px;transform:translateX(-50%);background:rgba(255,181,71,.92);color:#1a1307;font-weight:700;padding:4px 12px;border-radius:20px;font-size:12px;letter-spacing:.05em;z-index:9;display:none;pointer-events:none}
+body.analysis #pauseflag{display:block}
+#aitag{position:fixed;left:50%;top:50px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#cfd3da;padding:3px 10px;border-radius:12px;font-size:12px;z-index:9;display:none;pointer-events:none;white-space:nowrap}
+body.paused #aitag.show{display:block}
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#stage,#frame,video{touch-action:none}
+#top{padding-top:max(10px,env(safe-area-inset-top))}
+#controls{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+@media (pointer:coarse){
+  #crow button{min-width:40px;min-height:40px}
+  .tb-btn{width:40px;height:40px}
+  #bar{height:26px}
+}
+#bClipA,#bClipB,#bClip,#bEditor,#bEditor0{display:none!important}
+#empty .hint b{color:var(--acc)}
+#update{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:80;display:none;gap:10px;align-items:center;background:rgba(22,23,26,.96);border:1px solid var(--acc);border-radius:12px;padding:8px 12px;font-size:13px}
+#update.show{display:flex}
+</style>
+</head>
+<body class="paused">
+<div id="stage">
+  <div id="frame"><video id="v" preload="auto" playsinline disablepictureinpicture></video><canvas class="sketch" id="sk"></canvas></div>
+</div>
+<div id="empty">
+  <div class="big">Taglio · Visualizzatore</div>
+  <div class="hint">Apri un video dall'app <b>File</b> (MP4 o MOV). Puoi sceglierne più di uno e passare dall'uno all'altro.<br>Disegni col dito o con l'Apple Pencil: metti in pausa e tocca <b>Analizza fotogramma</b> (o appoggia direttamente la Pencil).<br>Scorri col dito a destra e sinistra sul video per andare avanti e indietro.</div>
+  <div style="display:flex;gap:8px"><button class="pri" id="bOpen0">Apri video</button><button id="bEditor0">Apri l'editor</button></div>
+  <div id="recent"></div>
+</div>
+
+<div id="top" class="float">
+  <span class="name" id="name"></span><span class="pos" id="pos"></span>
+  <div class="sp"></div>
+  <button id="bPrev" title="Video precedente (Pag ↑)">‹ Precedente</button>
+  <button id="bNext" title="Video successivo (Pag ↓)">Successivo ›</button>
+  <button id="bOpen" title="Apri video (Ctrl O)">Apri</button>
+  <button id="bEditor" title="Apri questo video nell'editor (E)">Modifica nell'editor</button>
+</div>
+
+<div id="toolcol" class="float"><div id="tools" class="toolbar vert"></div><div id="tools2" class="toolbar vert" title="Analisi automatica del campo"></div></div>
+<button id="bAnalyze" title="Apri gli strumenti di disegno e accendi l'AI su questo fotogramma (A)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg>Analizza fotogramma <small>A</small></button>
+<div id="drawhint">Strumenti aperti e AI accesa su questo fotogramma. Quando premi play tutto si spegne e i disegni spariscono.</div>
+<div id="pauseflag">PAUSA · ANALISI</div>
+<div id="aitag"></div>
+
+<div id="controls" class="float">
+  <div id="bar"><div class="rail"></div><div class="buf"></div><div class="clipr"></div><div class="prog"></div><div class="cm ca"></div><div class="cm cb"></div><div class="knob"></div>
+    <div id="preview"><div class="img"></div><div class="t"></div></div></div>
+  <div id="crow">
+    <button id="bBack" title="Indietro 5 s (J)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button>
+    <button id="bPlay" title="Play / pausa (Spazio)"><svg viewBox="0 0 24 24" fill="currentColor" id="playIco"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
+    <button id="bFwd" title="Avanti 5 s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button>
+    <button id="bClipA" title="Inizio della clip qui (I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6v16h3M13 12h6"/></svg></button>
+    <button id="bClipB" title="Fine della clip qui (O)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3v16h-3M5 12h6"/></svg></button>
+    <button id="bClip" title="Salva la clip da inizio a fine nella cartella Download (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></button>
+    <button id="bAna" title="Analisi del fotogramma: strumenti di disegno + AI (A)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg></button>
+    <div id="time">00:00 <span>/ 00:00</span></div>
+    <div class="sp"></div>
+    <select id="speed" title="Velocità (&lt; &gt;)"><option value="0.1">0,1×</option><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <button id="bMute" title="Audio (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="volIco"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+    <input type="range" id="vol" min="0" max="1" step="0.02" value="1">
+    <button id="bFull" title="Schermo intero (F o doppio clic)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</div>
+
+<div id="scrubtag"></div>
+<div id="zoomtag"><span></span><button id="bZoomOff">✕</button></div>
+<div id="prep"><div style="font-size:16px;font-weight:600" id="prepT"></div><div class="pbar"><i></i></div><div class="sub" id="prepS"></div></div>
+
+<div id="update"><span>È disponibile una nuova versione di Taglio</span><button class="pri" id="bUpd">Aggiorna</button></div>
+<script src="ort/ort.webgpu.min.js"></script>
+<script src="common.js"></script>
+<script src="local.js"></script>
+<script src="ai.js"></script>
+<script src="draw.js"></script>
+<script src="pitch.js"></script>
+<script src="tactics.js"></script>
+<script>
+'use strict';
+const v = $('v'), frame = $('frame'), stage = $('stage');
+const seeker = new Seeker(v);
+let info = null, settings = {}, siblings = [], thumbs = null;
+let shapes = [], undoSt = [];
+let zoom = {z: 1, cx: .5, cy: .5};
+let fw = 0, fh = 0;
+
+// ---------------------------------------------------------------- disegno
+const sk = new Sketch($('sk'), {
+  layers: () => [shapes],
+  editable: () => shapes,
+  canDraw: () => !!info && v.paused && anMode,
+  before: () => { undoSt.push(JSON.stringify(shapes)); if (undoSt.length > 100) undoSt.shift(); },
+  after: () => { sk.render(); updDrawFlag(); },
+  onClick: () => togglePlay(),
+  onDbl: () => toggleFull(),
+  onOther: (e, ph) => panHandler(e, ph),
+  maskRect: () => zoom.z > 1 ? [fw / 2 - zoom.z * zoom.cx * fw, fh / 2 - zoom.z * zoom.cy * fh, fw * zoom.z, fh * zoom.z] : [0, 0, fw, fh],
+  video: () => v,
+  upload: d => api('/api/asset/upload', {data: d}).then(r => r.id),
+  toField: q => pitch.toField(q),
+  noMaskMsg: () => aiState === 'loading' ? 'L\'AI si sta accendendo: tra qualche secondo i giocatori vengono riconosciuti, poi riprova' : (!aiOn ? 'Accendi l\'AI (G) per riconoscere i giocatori' : 'Aspetta che l\'AI riconosca i giocatori (scritta in alto), poi riprova'),
+});
+tacAttach(sk);
+const tb = buildToolbar($('tools'), sk, {
+  tools: ['pointer', 'pen', 'arrow', 'darrow', 'carrow', 'line', 'ellipse', 'spot', 'rect', 'text', 'eraser', '|', 'clone', 'chain', 'zone', 'light'],
+  onUndo: undoDraw,
+  onClear: clearDrawings,
+  clearTitle: 'Cancella tutti i disegni (C)',
+  extra: ['|', {id: 'bAi', icon: 'ai', title: 'Giocatori sopra i disegni (AI) — G', onClick: () => toggleAi()},
+          {id: 'bShot', icon: 'camera', title: 'Salva screenshot con i disegni nella cartella Download (S)', onClick: () => screenshot()},
+          {id: 'bSide', icon: 'side', title: 'Sposta gli strumenti dall\'altra parte dello schermo', onClick: () => toolsSide()}],
+});
+sk.setTool('pen');
+
+// ---------------------------------------------------------------- AI: giocatori davanti ai disegni
+// modalità analisi: in pausa semplice NON parte niente (solo decodifica video).
+// L'AI e gli strumenti si accendono solo premendo "Analizza fotogramma" (A).
+let anMode = false;
+function setAnalysis(on, quiet) {
+  on = !!on && !!info;
+  if (on === anMode) return;
+  anMode = on; document.body.classList.toggle('analysis', on); $('bAna').classList.toggle('on', on);
+  if (on) { if (!v.paused) v.pause(); aiSchedule(); showDrawHint(); }
+  else { aiSeq++; clearTimeout(aiTimer); sk.mask = null; sk.render(); $('aitag').classList.remove('show'); if (sk.textEl) sk.commitText(); }
+  if (!quiet) toast(on ? 'Analisi: strumenti aperti, AI accesa' : 'Analisi chiusa', 1100);
+}
+let aiOn = true, aiState = 'off', aiDevice = null, aiSeq = 0, aiTimer = null;
+const DEV_NAME = {};
+function updAiBtn() {
+  const b = $('bAi'); if (!b) return;
+  b.classList.toggle('on', aiOn && (aiState === 'ready' || aiState === 'off'));
+  b.style.opacity = aiState === 'error' ? .4 : 1;
+  b.title = aiState === 'off' ? `Giocatori sopra i disegni: ${aiOn ? 'ATTIVO' : 'spento'} — l\'AI si accende solo quando serve (risparmio batteria) — G` : aiState === 'ready' ? `Giocatori sopra i disegni: ${aiOn ? 'ATTIVO' : 'spento'} (AI su ${DEV_NAME[aiDevice] || aiDevice}) — G`
+    : aiState === 'error' ? 'AI non disponibile: ' + (aiErr || '') : 'Preparo l\'AI per riconoscere i giocatori…';
+}
+let aiErr = '';
+async function aiPoll() {
+  try {
+    const r = await api('/api/ai/status');
+    aiState = r.state; aiDevice = r.device; aiErr = r.error || '';
+    updAiBtn();
+    if (aiState === 'loading') setTimeout(aiPoll, 1500);
+    else if (aiState === 'ready' && v.paused) aiSchedule();
+  } catch (e) { setTimeout(aiPoll, 3000); }
+}
+function toggleAi() {
+  if (aiState === 'error') { toast('AI non disponibile: ' + aiErr, 6000); return; }
+  if (aiState === 'loading') { toast('L\'AI si sta ancora preparando (la prima volta può volerci un minuto)'); return; }
+  aiOn = !aiOn; api('/api/settings', {aiPlayers: aiOn}).catch(() => {});
+  updAiBtn();
+  if (aiOn) aiSchedule(); else { sk.mask = null; sk.render(); $('aitag').classList.remove('show'); }
+  toast(aiOn ? 'Giocatori sopra i disegni: attivo' : 'Giocatori sopra i disegni: spento', 1400);
+}
+function aiSchedule() {
+  clearTimeout(aiTimer);
+  sk.mask = null; sk.render(); $('aitag').classList.remove('show');
+  if (!anMode || !aiOn || !['ready', 'off'].includes(aiState) || !info || !v.paused) return;
+  aiTimer = setTimeout(aiRun, 180);
+}
+async function aiRun() {
+  if (!anMode) return;
+  if (!v.paused || v.seeking || seeker.busy || !v.videoWidth) { if (v.paused) aiTimer = setTimeout(aiRun, 150); return; }
+  const seq = ++aiSeq, t = v.currentTime;
+  const k = Math.min(1, 1920 / v.videoWidth), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const tag = $('aitag'); tag.textContent = 'AI: riconosco i giocatori…'; tag.classList.add('show');
+  try {
+    if (AI.state !== 'ready') tag.textContent = 'AI: la preparo sulla scheda grafica dell\'iPad (solo la prima volta ci mette un po\')…';
+    const r = await api('/api/segment', {canvas: c}); aiState = 'ready'; aiDevice = r.device || aiDevice; updAiBtn();
+    if (seq !== aiSeq || !v.paused || Math.abs(v.currentTime - t) > 0.001) return;
+    const im = new Image();
+    im.onload = () => { if (seq !== aiSeq || !v.paused) return; sk.mask = im; sk.render(); };
+    im.src = r.mask;
+    tag.textContent = r.count ? `AI: ${r.count} ${r.count === 1 ? 'persona' : 'persone'} davanti ai disegni · ${DEV_NAME[r.device] || r.device} · ${r.ms} ms` : 'AI: nessun giocatore riconosciuto';
+  } catch (e) { tag.textContent = 'AI: ' + e.message; aiState = AI.state; aiErr = AI.error; updAiBtn(); }
+}
+v.addEventListener('seeked', () => { if (v.paused && anMode) aiSchedule(); });
+
+// ---------------------------------------------------------------- analisi campo (giocatori, porta, metà campo)
+const pitch = new PitchTools({
+  video: v, frame, sk, zoom: () => zoom,
+  canUse: () => !!info && !!v.videoWidth, aiReady: () => aiState === 'ready' || aiState === 'off',
+  pause: () => { if (!v.paused) v.pause(); setAnalysis(true, true); },
+  before: () => sk.cb.before(), editable: () => shapes, after: () => sk.cb.after(),
+  path: () => info ? info.path : '', fps: () => info && info.fps, statusEl: () => $('aitag'),
+});
+buildPitchToolbar($('tools2'), pitch);
+$('bAnalyze').onclick = () => setAnalysis(true);
+// riquadro degli strumenti a sinistra o a destra (si ricorda la scelta)
+function toolsSide(r) {
+  const right = r ?? !document.body.classList.contains('tools-right');
+  document.body.classList.toggle('tools-right', right);
+  try { localStorage.setItem('taglio.toolsRight', right ? '1' : '0'); } catch (e) {}
+}
+try { toolsSide(localStorage.getItem('taglio.toolsRight') === '1'); } catch (e) {}
+// in calibrazione il riquadro è chiuso: un clic sulla barretta lo riapre per un momento
+$('toolcol').addEventListener('pointerdown', e => {
+  if (!document.body.classList.contains('picking')) return;
+  const tc = $('toolcol'); if (tc.classList.contains('peek')) return;
+  e.stopPropagation(); tc.classList.add('peek');
+});
+new MutationObserver(() => { if (!document.body.classList.contains('picking')) $('toolcol').classList.remove('peek'); }).observe(document.body, {attributes: true, attributeFilter: ['class']});
+
+// ---------------------------------------------------------------- clip da A a B nella cartella Download
+let clipA = null, clipB = null, clipBusy = false;
+function updClip() {
+  const d = v.duration || (info && info.duration) || 0, bar = $('bar');
+  const ca = bar.querySelector('.ca'), cb = bar.querySelector('.cb'), cr = bar.querySelector('.clipr');
+  ca.style.display = clipA != null && d ? 'block' : 'none'; if (clipA != null && d) ca.style.left = (clipA / d * 100) + '%';
+  cb.style.display = clipB != null && d ? 'block' : 'none'; if (clipB != null && d) cb.style.left = (clipB / d * 100) + '%';
+  const ok = clipA != null && clipB != null && clipB > clipA;
+  cr.style.display = ok ? 'block' : 'none';
+  if (ok) { cr.style.left = (clipA / d * 100) + '%'; cr.style.width = ((clipB - clipA) / d * 100) + '%'; }
+  $('bClip').classList.toggle('on', ok);
+  $('bClip').title = ok ? `Salva la clip ${fmt(clipA)} → ${fmt(clipB)} nella cartella Download (P)` : 'Salva una clip: segna l\'inizio (I) e la fine (O), poi premi qui (P)';
+}
+function setClip(which) {
+  if (!info) return;
+  const t = v.currentTime;
+  if (which === 'a') { clipA = t; if (clipB != null && clipB <= t) clipB = null; toast('Inizio clip: ' + fmt(t) + ' — ora vai alla fine e premi O', 2200); }
+  else { clipB = t; if (clipA == null || clipA >= t) { clipA = null; toast('Fine clip: ' + fmt(t) + ' — segna anche l\'inizio con I', 2200); } else toast(`Clip ${fmt(clipA)} → ${fmt(t)} (${(t - clipA).toFixed(1).replace('.', ',')} s) — premi P o il tasto verde per salvarla`, 3200); }
+  updClip();
+}
+async function saveClip() {
+  if (!info || clipBusy) return;
+  if (clipA == null || clipB == null || clipB <= clipA) { toast('Segna l\'inizio della clip con <b>I</b> e la fine con <b>O</b>, poi salva con <b>P</b>', 3500); return; }
+  clipBusy = true; toast('Salvo la clip…', 60000);
+  try {
+    const r = await api('/api/clip', {path: info.path, a: clipA, b: clipB});
+    toast('Clip salvata in Download: <b>' + baseName(r.path).replace(/</g, '&lt;') + '</b>', 4000);
+  } catch (e) { toast('Clip: ' + e.message, 5000); }
+  finally { clipBusy = false; }
+}
+$('bClipA').onclick = () => setClip('a');
+$('bClipB').onclick = () => setClip('b');
+$('bClip').onclick = saveClip;
+$('bAna').onclick = () => setAnalysis(!anMode);
+
+// ---------------------------------------------------------------- screenshot nella cartella Download
+async function screenshot() {
+  if (!info || !v.videoWidth) return;
+  if (!v.paused) v.pause();
+  sk.commitText();
+  const W = v.videoWidth, H = v.videoHeight, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d'), {z, cx, cy} = zoom;
+  if (z > 1) { const sw = W / z, sh = H / z; ctx.drawImage(v, cx * W - sw / 2, cy * H - sh / 2, sw, sh, 0, 0, W, H); }
+  else ctx.drawImage(v, 0, 0, W, H);
+  const ov = document.createElement('canvas'); ov.width = W; ov.height = H;
+  sk.renderTo(ov.getContext('2d'), W, H, sk.mask, z > 1 ? [W / 2 - z * cx * W, H / 2 - z * cy * H, W * z, H * z] : [0, 0, W, H]);
+  ctx.drawImage(ov, 0, 0);
+  const name = info.name.replace(/\.[^.]+$/, '') + '_' + fmt(v.currentTime, false).replace(/:/g, '-');
+  try { const r = await api('/api/screenshot', {data: c.toDataURL('image/png'), name}); if (!r.shared && !r.cancelled) toast('Screenshot scaricato: <b>' + baseName(r.path).replace(/</g, '&lt;') + '</b>', 3500); }
+  catch (e) { toast('Errore: ' + e.message, 5000); }
+}
+function undoDraw() { if (!undoSt.length) return; shapes = JSON.parse(undoSt.pop()); sk.sel = null; sk.render(); updDrawFlag(); }
+function clearDrawings(keepUndo) {
+  if (!shapes.length) return;
+  if (keepUndo !== false) undoSt.push(JSON.stringify(shapes));
+  shapes = []; sk.render(); updDrawFlag();
+}
+function updDrawFlag() { document.body.classList.toggle('hasdraw', shapes.length > 0); }
+
+// ---------------------------------------------------------------- apertura
+async function init() {
+  try {
+    const i = await apiGet('/api/info'); settings = i.settings || {};
+    if (settings.aiPlayers === false) aiOn = false;
+    if (settings.vvol != null) { v.volume = settings.vvol; $('vol').value = settings.vvol; }
+    renderRecent(i.recent || []);
+  } catch (e) {}
+  const f = Q.get('file');
+  if (f) openFile(f); else $('empty').style.display = 'flex';
+  layout();
+}
+function renderRecent(list) {
+  const r = $('recent'); r.innerHTML = '';
+  list.slice(0, 12).forEach(p => {
+    const d = document.createElement('div'); d.innerHTML = '<span></span><span></span>';
+    d.children[0].textContent = baseName(p); d.children[1].textContent = dirName(p); d.title = p;
+    d.onclick = () => openFile(p); r.appendChild(d);
+  });
+}
+async function pickFiles() {
+  try {
+    const r = await api('/api/pick', {initial: info ? dirName(info.path) : null});
+    if (r.files.length) openFile(r.files[0]);
+  } catch (e) { toast('Errore: ' + e.message); }
+}
+let openSeq = 0;
+async function openFile(p) {
+  const seq = ++openSeq;
+  clearDrawings(false); undoSt = []; zoom = {z: 1, cx: .5, cy: .5}; applyZoom();
+  let i;
+  try { i = await api('/api/probe', {path: p}); }
+  catch (e) { toast('Impossibile aprire il file: ' + e.message, 5000); if (!info) $('empty').style.display = 'flex'; return; }
+  if (seq !== openSeq) return;
+  info = i; thumbs = null; clipA = clipB = null; setTimeout(updClip, 0);
+  $('empty').style.display = 'none';
+  $('name').textContent = i.name; document.title = i.name + ' — Taglio';
+  v.pause();
+  try {
+    await loadVideo(v, i, prepStatus);
+  } catch (e) {
+    prepStatus(null);
+    toast('Non riesco a riprodurre questo file: ' + e.message, 6000); return;
+  }
+  if (seq !== openSeq) return;
+  prepStatus(null);
+  frame.style.display = 'block'; layout();
+  v.playbackRate = +$('speed').value;
+  measureFps(i);
+  v.play().catch(() => {});
+  api('/api/siblings', {path: p}).then(r => { siblings = r.files; updPos(); }).catch(() => {});
+  loadThumbs(i);
+}
+// fotogrammi al secondo (servono per avanzare di un fotogramma e per la velocità palla)
+function measureFps(i) {
+  if (!v.requestVideoFrameCallback) return;
+  let last = null, n = 0; const ds = [];
+  const cb = (now, md) => {
+    if (info !== i) return;
+    if (last != null && md.presentedFrames - last.f === 1) { const d = md.mediaTime - last.t; if (d > 0.001 && d < 0.2) ds.push(d); }
+    last = {f: md.presentedFrames, t: md.mediaTime};
+    if (ds.length >= 20) { ds.sort((a, b) => a - b); const f = 1 / ds[ds.length >> 1]; i.fps = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 100, 119.88, 120, 240].reduce((a, b) => Math.abs(b - f) < Math.abs(a - f) ? b : a); return; }
+    if (++n < 400) v.requestVideoFrameCallback(cb);
+  };
+  v.requestVideoFrameCallback(cb);
+}
+function prepStatus(mode, pct, speed) {
+  const el = $('prep');
+  if (!mode) { el.style.display = 'none'; return; }
+  el.style.display = 'flex'; $('prepT').textContent = prepLabel(mode);
+  el.querySelector('i').style.width = Math.round((pct || 0) * 100) + '%';
+  $('prepS').textContent = Math.round((pct || 0) * 100) + '%' + (speed ? ' · ' + speed : '') + ' — la prossima volta si aprirà subito';
+}
+function updPos() {
+  const k = siblings.indexOf(info.path);
+  $('pos').textContent = siblings.length > 1 && k >= 0 ? `${k + 1} di ${siblings.length}` : '';
+  $('bPrev').disabled = !(k > 0); $('bNext').disabled = !(k >= 0 && k < siblings.length - 1);
+}
+function step(d) {
+  const k = siblings.indexOf(info && info.path);
+  if (k < 0) return; const n = siblings[k + d];
+  if (n) openFile(n);
+}
+async function loadThumbs(i) {
+  return;   // versione iPad: anteprime non disponibili
+  const tryLoad = () => { const img = new Image(); img.onload = () => { if (info === i) thumbs = img; }; img.src = thumbsUrl(i.path); };
+  if (i.thumbs) { tryLoad(); return; }
+  const poll = async () => {
+    if (info !== i) return;
+    const r = await api('/api/thumbs', {path: i.path, duration: i.duration}).catch(() => ({ready: false}));
+    if (r.ready) tryLoad(); else setTimeout(poll, 2000);
+  };
+  poll();
+}
+
+// ---------------------------------------------------------------- layout e zoom
+function layout() {
+  const W = innerWidth, H = innerHeight;
+  const vw = v.videoWidth || (info && info.width) || 16, vh = v.videoHeight || (info && info.height) || 9;
+  const k = Math.min(W / vw, H / vh);
+  fw = Math.floor(vw * k); fh = Math.floor(vh * k);
+  frame.style.width = fw + 'px'; frame.style.height = fh + 'px';
+  v.style.width = fw + 'px'; v.style.height = fh + 'px';
+  sk.setSize(fw, fh); applyZoom();
+}
+window.addEventListener('resize', layout);
+v.addEventListener('loadedmetadata', layout);
+function applyZoom() {
+  const {z, cx, cy} = zoom;
+  v.style.transform = z > 1 ? `translate(${fw / 2 - z * cx * fw}px,${fh / 2 - z * cy * fh}px) scale(${z})` : 'none';
+  const t = $('zoomtag'); t.style.display = z > 1 ? 'flex' : 'none';
+  t.querySelector('span').textContent = 'Zoom ' + z.toFixed(1).replace('.', ',') + '× · tasto destro per spostare';
+}
+function setZoom(z, cx, cy) {
+  z = clamp(z, 1, 8); if (z < 1.02) { z = 1; cx = cy = .5; }
+  zoom = {z, cx: clamp(cx, .5 / z, 1 - .5 / z), cy: clamp(cy, .5 / z, 1 - .5 / z)}; applyZoom();
+}
+$('bZoomOff').onclick = () => setZoom(1, .5, .5);
+let pan = null;
+function panHandler(e, ph) {
+  if (ph === 'down') pan = {x: e.clientX, y: e.clientY, cx: zoom.cx, cy: zoom.cy};
+  else if (ph === 'move' && pan && zoom.z > 1) setZoom(zoom.z, pan.cx - (e.clientX - pan.x) / (fw * zoom.z), pan.cy - (e.clientY - pan.y) / (fh * zoom.z));
+  else if (ph === 'up') pan = null;
+}
+
+// ---------------------------------------------------------------- riproduzione
+function togglePlay() {
+  if (!info || !v.src) return;
+  if (sk.textEl) { sk.commitText(); return; }
+  if (v.paused) { if (v.ended || v.currentTime >= v.duration - 0.05) v.currentTime = 0; v.play().catch(() => {}); }
+  else v.pause();
+}
+v.addEventListener('play', () => {
+  document.body.classList.remove('paused');
+  if (shapes.length) clearDrawings();
+  setAnalysis(false, true); aiSeq++; clearTimeout(aiTimer); sk.mask = null; sk.render(); $('aitag').classList.remove('show');
+  $('playIco').innerHTML = '<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>';
+  poke();
+});
+v.addEventListener('pause', () => {
+  document.body.classList.add('paused'); $('playIco').innerHTML = '<path d="M7 4.5v15l12.5-7.5z"/>';
+  poke();
+});
+v.addEventListener('ended', () => document.body.classList.add('paused'));
+let hintShown = 0;
+function showDrawHint() {
+  if (hintShown >= 2 || shapes.length) return; hintShown++;
+  $('drawhint').classList.add('show'); setTimeout(() => $('drawhint').classList.remove('show'), 3500);
+}
+function seekBy(d) { seekTo((seeker.pending ?? v.currentTime) + d); }
+function seekTo(t) {
+  if (!info) return;
+  if (shapes.length) clearDrawings();
+  t = clamp(t, 0, (v.duration || info.duration) - 0.001);
+  seeker.seek(t); updTime(t); showScrubTag(t);
+}
+let tagT;
+function showScrubTag(t) { const el = $('scrubtag'); el.textContent = fmt(t); el.classList.add('show'); clearTimeout(tagT); tagT = setTimeout(() => el.classList.remove('show'), 550); }
+function updTime(tt) {
+  const d = v.duration || (info && info.duration) || 0, t = tt ?? v.currentTime;
+  $('time').innerHTML = fmt(t) + ' <span>/ ' + fmt(d, false) + '</span>';
+  const pct = d ? t / d * 100 : 0;
+  $('bar').querySelector('.prog').style.width = pct + '%';
+  $('bar').querySelector('.knob').style.left = pct + '%';
+  if (v.buffered.length && d) $('bar').querySelector('.buf').style.width = (v.buffered.end(v.buffered.length - 1) / d * 100) + '%';
+}
+// aggiorno barra e tempo solo mentre il video scorre (in pausa niente lavoro inutile: batteria)
+let ticking = false;
+function tick() {
+  if (v.paused && !seeker.busy) { ticking = false; updTime(); return; }
+  ticking = true; if (!seeker.busy) updTime();
+  setTimeout(() => requestAnimationFrame(tick), 90);     // ~10 volte al secondo bastano per la barra
+}
+const startTick = () => { if (!ticking) tick(); };
+v.addEventListener('play', startTick); v.addEventListener('seeked', () => updTime()); v.addEventListener('pause', () => updTime());
+
+// ---------------------------------------------------------------- trackpad
+stage.addEventListener('wheel', e => {
+  e.preventDefault(); if (!info) return;
+  if (e.ctrlKey) {
+    const r = frame.getBoundingClientRect();
+    const px = clamp((e.clientX - r.left) / r.width, 0, 1), py = clamp((e.clientY - r.top) / r.height, 0, 1);
+    const {z, cx, cy} = zoom, u = cx + (px - .5) / z, w = cy + (py - .5) / z;
+    const z2 = clamp(z * Math.exp(-clamp(e.deltaY * (e.deltaMode ? 16 : 1), -40, 40) * 0.012), 1, 8);
+    setZoom(z2, u - (px - .5) / z2, w - (py - .5) / z2); return;
+  }
+  const w = wheelInfo(e, settings.invert);
+  if (!v.paused) v.pause();
+  if (w.notch) { seekBy(Math.sign(w.d) * (e.shiftKey ? 1 / (info.fps || 30) : 2)); return; }
+  const sens = +(settings.sens || 1), acc = 1 + Math.abs(w.d) / 30;
+  seekBy(w.d * (1 / 30) * sens * acc * 0.5);
+  poke();
+}, {passive: false});
+
+// barra di avanzamento
+const bar = $('bar');
+let barDrag = false, wasPlaying = false;
+const barT = e => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * (v.duration || info.duration); };
+bar.addEventListener('pointerdown', e => { if (!info) return; barDrag = true; wasPlaying = !v.paused; v.pause(); bar.setPointerCapture(e.pointerId); seekTo(barT(e)); });
+bar.addEventListener('pointermove', e => {
+  if (!info) return;
+  const t = barT(e), r = bar.getBoundingClientRect(), pv = $('preview');
+  pv.style.display = 'flex'; pv.style.left = clamp(e.clientX - r.left, 80, r.width - 80) + 'px';
+  pv.querySelector('.t').textContent = fmt(t, false);
+  const im = pv.querySelector('.img');
+  if (thumbs && thumbs.naturalWidth) {
+    const N = 80, tw = thumbs.naturalWidth / N, k = clamp(Math.floor(t / (v.duration || info.duration) * N), 0, N - 1);
+    const scale = 90 / thumbs.naturalHeight, w = Math.round(tw * scale);
+    im.style.display = 'block'; im.style.width = w + 'px';
+    im.style.backgroundImage = `url(${thumbs.src})`; im.style.backgroundSize = `${thumbs.naturalWidth * scale}px 90px`; im.style.backgroundPosition = `-${k * tw * scale}px 0`;
+  } else im.style.display = 'none';
+  if (barDrag) seekTo(t);
+});
+bar.addEventListener('pointerup', () => { barDrag = false; if (wasPlaying) v.play().catch(() => {}); });
+bar.addEventListener('pointerleave', () => { $('preview').style.display = 'none'; });
+
+// ---------------------------------------------------------------- tocco (iPad)
+// dito che scorre a destra/sinistra sul video = avanti/indietro; tocco = play/pausa.
+// Apple Pencil appoggiata in pausa = apre subito l'analisi e disegna.
+let tsc = null;
+$('sk').addEventListener('pointerdown', e => {
+  poke();
+  if (e.pointerType === 'pen' && info && v.paused && !anMode) setAnalysis(true, true);
+  if (e.pointerType === 'touch' && !sk.cb.canDraw() && info && e.isPrimary) tsc = {x: e.clientX, y: e.clientY, t: seeker.pending ?? v.currentTime, used: false, was: !v.paused};
+}, true);
+$('sk').addEventListener('pointermove', e => {
+  if (!tsc || e.pointerType !== 'touch') return;
+  const dx = e.clientX - tsc.x;
+  if (!tsc.used && (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(e.clientY - tsc.y))) return;
+  if (!tsc.used) { tsc.used = true; v.pause(); }
+  const u = dx / Math.max(200, fw), dt = Math.sign(u) * (Math.abs(u) * 8 + Math.abs(u) ** 2 * 40);   // piano = fine, veloce = lontano
+  seekTo(tsc.t + dt); poke();
+}, true);
+const endTsc = () => { if (tsc && tsc.used && tsc.was) v.play().catch(() => {}); setTimeout(() => { tsc = null; }, 0); };
+$('sk').addEventListener('pointerup', endTsc, true);
+$('sk').addEventListener('pointercancel', endTsc, true);
+sk.cb.onClick = () => { if (tsc && tsc.used) return; togglePlay(); };
+bar.addEventListener('pointerdown', () => poke());
+
+// aggiornamenti dell'app (service worker)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const ask = w => { $('update').classList.add('show'); $('bUpd').onclick = () => w.postMessage('skip'); };
+    if (reg.waiting) ask(reg.waiting);
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }); });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
+
+// ---------------------------------------------------------------- comandi
+$('bPlay').onclick = togglePlay;
+$('bBack').onclick = () => seekBy(-5); $('bFwd').onclick = () => seekBy(5);
+$('bOpen').onclick = $('bOpen0').onclick = pickFiles;
+$('bPrev').onclick = () => step(-1); $('bNext').onclick = () => step(1);
+$('bEditor').onclick = () => { if (info) { v.pause(); api('/api/openwindow', {page: 'editor', file: info.path}); } };
+$('bEditor0').onclick = () => api('/api/openwindow', {page: 'editor'});
+$('speed').onchange = () => { v.playbackRate = +$('speed').value; $('speed').blur(); };
+$('vol').oninput = () => { v.volume = +$('vol').value; v.muted = false; updVol(); };
+$('vol').onchange = () => api('/api/settings', {vvol: v.volume}).catch(() => {});
+$('bMute').onclick = () => { v.muted = !v.muted; updVol(); };
+function updVol() { $('volIco').innerHTML = (v.muted || v.volume === 0) ? '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>' : '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'; }
+function toggleFull() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+$('bFull').onclick = toggleFull;
+document.addEventListener('fullscreenchange', () => setTimeout(layout, 50));
+function setSpeed(dir) {
+  const sp = $('speed'), opts = [...sp.options].map(o => +o.value), i = opts.indexOf(+sp.value);
+  sp.value = opts[clamp(i + dir, 0, opts.length - 1)]; v.playbackRate = +sp.value; toast('Velocità ' + sp.value.replace('.', ',') + '×', 900);
+}
+
+document.addEventListener('keydown', e => {
+  if (isTyping()) return;
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey, fs = 1 / ((info && info.fps) || 30);
+  if (ctrl && k.toLowerCase() === 'o') { e.preventDefault(); pickFiles(); return; }
+  if (ctrl && k.toLowerCase() === 'z') { e.preventDefault(); undoDraw(); return; }
+  poke();
+  if (!info) return;
+  if (!ctrl && TOOL_KEYS[k.toLowerCase()]) { sk.setTool(TOOL_KEYS[k.toLowerCase()]); if (!v.paused) v.pause(); setAnalysis(true, true); return; }
+  switch (k) {
+    case ' ': case 'k': case 'K': e.preventDefault(); togglePlay(); break;
+    case 'ArrowLeft': e.preventDefault(); v.pause(); seekBy(-(ctrl ? 5 : e.shiftKey ? 1 : fs)); break;
+    case 'ArrowRight': e.preventDefault(); v.pause(); seekBy(ctrl ? 5 : e.shiftKey ? 1 : fs); break;
+    case ',': v.pause(); seekBy(-fs); break;
+    case '.': v.pause(); seekBy(fs); break;
+    case 'j': case 'J': seekBy(-5); break;
+    case 'l': case 'L': if (v.paused) { $('speed').value = '1'; v.playbackRate = 1; v.play().catch(() => {}); } else setSpeed(1); break;
+    case '<': setSpeed(-1); break;
+    case '>': setSpeed(1); break;
+    case 'ArrowUp': e.preventDefault(); v.volume = clamp(v.volume + .05, 0, 1); $('vol').value = v.volume; updVol(); break;
+    case 'ArrowDown': e.preventDefault(); v.volume = clamp(v.volume - .05, 0, 1); $('vol').value = v.volume; updVol(); break;
+    case 'f': case 'F': toggleFull(); break;
+    case 'm': case 'M': $('bMute').onclick(); break;
+    case '0': setZoom(1, .5, .5); break;
+    case 'c': case 'C': clearDrawings(); break;
+    case 'Delete': case 'Backspace': if (!sk.deleteSelected()) clearDrawings(); break;
+    case 's': case 'S': screenshot(); break;
+    case 'g': case 'G': toggleAi(); break;
+    case 'a': case 'A': setAnalysis(!anMode); break;
+    case 'Escape': if (anMode && !sk.textEl) setAnalysis(false); break;
+    case 'PageDown': step(1); break;
+    case 'PageUp': step(-1); break;
+    case 'Home': seekTo(0); break;
+    case 'End': seekTo(v.duration - 0.05); break;
+  }
+});
+
+// interfaccia che si nasconde quando il video scorre
+let idleT;
+function poke() {
+  document.body.classList.remove('idle'); clearTimeout(idleT);
+  idleT = setTimeout(() => { if (!v.paused && !barDrag) document.body.classList.add('idle'); }, 2200);
+}
+document.addEventListener('pointermove', poke);
+document.addEventListener('drop', e => { e.preventDefault(); const ids = addFiles(e.dataTransfer.files); if (ids.length) openFile(ids[0]); });
+keepAlive(); init(); aiPoll();
+</script>
+</body>
+</html>
